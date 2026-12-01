@@ -273,3 +273,35 @@ def test_article_chatbot_and_conversational_discovery():
         assert disc_data["interpretedCategory"] == "Tech"
         assert "artificial" in disc_data["extractedKeywords"]
         assert len(disc_data["articles"]) >= 1
+
+
+def test_get_article_detail_and_chat_edge_cases():
+    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
+        mock_get.return_value = FakeHttpResponse(200, SAMPLE_GNEWS_PAYLOAD)
+        news_resp = client.get("/api/news?category=Tech")
+        article_id = news_resp.json()["articles"][0]["id"]
+
+    detail_resp = client.get(f"/api/news/{article_id}")
+    assert detail_resp.status_code == 200
+    assert detail_resp.json()["id"] == article_id
+
+    missing_resp = client.get("/api/news/nonexistent-id-123")
+    assert missing_resp.status_code == 404
+
+    findings_resp = client.post(
+        "/api/chat/article",
+        json={"articleId": article_id, "question": "What are the important findings?"},
+    )
+    assert findings_resp.status_code == 200
+    assert "40%" in findings_resp.json()["answer"]
+
+    implications_resp = client.post(
+        "/api/chat/article",
+        json={"articleId": article_id, "question": "What are the possible implications?"},
+    )
+    assert implications_resp.status_code == 200
+    assert "Tech" in implications_resp.json()["answer"]
+
+    del_missing = client.delete("/api/bookmarks/nonexistent-id-123")
+    assert del_missing.status_code == 404
+
