@@ -16,7 +16,7 @@ if str(BACKEND_DIR) not in sys.path:
 from app.config import get_settings  # noqa: E402
 from app.database import DatabaseUnavailableError, set_database_override  # noqa: E402
 from app.main import app  # noqa: E402
-from app.services.news_provider import article_cache  # noqa: E402
+from app.services.news_provider import article_cache, clear_feed_cache  # noqa: E402
 
 SAMPLE_GNEWS_PAYLOAD = {
     "totalArticles": 25,
@@ -96,6 +96,7 @@ class FakeHttpResponse:
 def reset_env_and_db():
     get_settings.cache_clear()
     article_cache._store.clear()
+    clear_feed_cache()
     mock_client = mongomock.MongoClient()
     set_database_override(mock_client["test_news_aggregator"])
     os.environ["NEWS_PROVIDER"] = "auto"

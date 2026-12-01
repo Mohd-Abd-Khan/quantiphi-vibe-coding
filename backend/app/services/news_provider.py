@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 from collections import OrderedDict
 from datetime import datetime, timezone
 import hashlib
 import re
+import time
 from typing import Any, Optional
 import httpx
 
@@ -231,15 +233,54 @@ def resolve_provider() -> tuple[str, str]:
     )
 
 
+_feed_cache: dict[tuple[Any, ...], tuple[float, list[Article], int]] = {}
+_FEED_CACHE_TTL_SECONDS = 60.0
+_gnews_lock: Optional[asyncio.Lock] = None
+_last_gnews_request_ts: float = 0.0
+
+
+def clear_feed_cache() -> None:
+    global _last_gnews_request_ts
+    _feed_cache.clear()
+    _last_gnews_request_ts = 0.0
+
+
 async def _fetch_gnews(
     endpoint: str, params: dict[str, Any], category_label: str
 ) -> tuple[list[Article], int]:
+    global _gnews_lock, _last_gnews_request_ts
+    cache_key = (
+        "gnews",
+        endpoint,
+        category_label,
+        tuple(sorted((k, v) for k, v in params.items() if k != "apikey")),
+    )
+    now = time.monotonic()
+    cached = _feed_cache.get(cache_key)
+    if cached and (now - cached[0]) < _FEED_CACHE_TTL_SECONDS:
+        return cached[1], cached[2]
+
+    if _gnews_lock is None:
+        _gnews_lock = asyncio.Lock()
+
     url = f"https://gnews.io/api/v4/{endpoint}"
-    try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            resp = await client.get(url, params=params)
-    except httpx.HTTPError as exc:
-        raise ProviderUpstreamError("Unable to reach GNews service. Please try again shortly.") from exc
+    async with _gnews_lock:
+        # Re-check cache after acquiring lock (handles concurrent duplicate mounts)
+        now = time.monotonic()
+        cached = _feed_cache.get(cache_key)
+        if cached and (now - cached[0]) < _FEED_CACHE_TTL_SECONDS:
+            return cached[1], cached[2]
+
+        elapsed = now - _last_gnews_request_ts
+        if _last_gnews_request_ts > 0 and elapsed < 1.15:
+            await asyncio.sleep(1.15 - elapsed)
+
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                _last_gnews_request_ts = time.monotonic()
+                resp = await client.get(url, params=params)
+        except httpx.HTTPError as exc:
+            raise ProviderUpstreamError("Unable to reach GNews service. Please try again shortly.") from exc
 
     if resp.status_code in (401, 403):
         raise ProviderUpstreamError("GNews API authentication failed or quota exceeded.")
@@ -267,6 +308,7 @@ async def _fetch_gnews(
     deduped = _deduplicate_articles(normalized)
     article_cache.put_many(deduped)
     total = int(payload.get("totalArticles", len(deduped)) or len(deduped))
+    _feed_cache[cache_key] = (time.monotonic(), deduped, total)
     return deduped, total
 
 
