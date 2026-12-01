@@ -135,8 +135,13 @@ Frontend (`frontend/.env`):
 ## Running the Application
 
 ### Backend Startup Command
-From `backend/`:
+From `backend/` (with `.venv` activated, or invoking `.venv` directly):
+```powershell
+# Windows PowerShell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
 ```bash
+# macOS / Linux (with .venv activated)
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 API docs are available at `http://localhost:8000/docs`.
@@ -150,9 +155,9 @@ Open `http://localhost:5173` in your browser.
 
 ### Running Tests
 Backend integration tests (`pytest` with `mongomock` and mocked upstream HTTP responses):
-```bash
+```powershell
 cd backend
-pytest -v
+.\.venv\Scripts\python.exe -m pytest -v
 ```
 
 Frontend typecheck & production build:
